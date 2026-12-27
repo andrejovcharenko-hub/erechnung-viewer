@@ -382,14 +382,10 @@
 </Invoice>`;
 
     function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&")
-        .replace(/</g, "<")
-        .replace(/>/g, ">")
-        .replace(/"/g, """)
-        .replace(/'/g, "'");
-    }
-
+      const div = document.createElement("div");
+      div.textContent = str == null ? "" : String(str);
+      return div.innerHTML;
+}
     function getText(parent, localName) {
       if (!parent) return "";
       const els = parent.getElementsByTagNameNS("*", localName);
