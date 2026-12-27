@@ -387,6 +387,15 @@
   </cac:InvoiceLine>
 </Invoice>`;
 
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&")
+        .replace(/</g, "<")
+        .replace(/>/g, ">")
+        .replace(/"/g, """)
+        .replace(/'/g, "'");
+    }
+
     function getText(parent, localName) {
       if (!parent) return "";
       const els = parent.getElementsByTagNameNS("*", localName);
@@ -480,8 +489,8 @@
     }
 
     function renderInvoice(d) {
-      document.getElementById("seller").innerHTML = `${d.sellerName}<br><span style="font-weight:400;color:var(--muted)">${d.sellerAddr}</span>`;
-      document.getElementById("buyer").innerHTML = `${d.buyerName}<br><span style="color:var(--muted)">${d.buyerAddr}</span>`;
+      document.getElementById("seller").innerHTML = `${escapeHtml(d.sellerName)}<br><span style="font-weight:400;color:var(--muted)">${escapeHtml(d.sellerAddr).replace(/<br>/g, "<br>")}</span>`;
+      document.getElementById("buyer").innerHTML = `${escapeHtml(d.buyerName)}<br><span style="color:var(--muted)">${escapeHtml(d.buyerAddr).replace(/<br>/g, "<br>")}</span>`;
       document.getElementById("invNumber").textContent = d.number || "—";
       document.getElementById("invDate").textContent = d.date || "—";
       document.getElementById("dueDate").textContent = d.dueDate;
@@ -490,11 +499,11 @@
 
       document.getElementById("itemsBody").innerHTML = d.items.map(item => `
         <tr>
-          <td>${item.id}</td>
-          <td>${item.name}</td>
-          <td class="num">${item.qty}</td>
-          <td class="num">${formatMoney(item.price, d.currency)}</td>
-          <td class="num">${formatMoney(item.total, d.currency)}</td>
+          <td>${escapeHtml(item.id)}</td>
+          <td>${escapeHtml(item.name)}</td>
+          <td class="num">${escapeHtml(item.qty)}</td>
+          <td class="num">${escapeHtml(formatMoney(item.price, d.currency))}</td>
+          <td class="num">${escapeHtml(formatMoney(item.total, d.currency))}</td>
         </tr>
       `).join("");
 
