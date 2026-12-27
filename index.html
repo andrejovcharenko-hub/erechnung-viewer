@@ -409,6 +409,24 @@
       return els.length ? els[0].textContent.trim() : "";
     }
 
+    function formatDateDe(val) {
+      const raw = String(val || "").trim();
+      if (!raw || raw === "—") return "—";
+      const ymdCompact = raw.match(/^(\d{4})(\d{2})(\d{2})$/);
+      if (ymdCompact) return `${ymdCompact[3]}.${ymdCompact[2]}.${ymdCompact[1]}`;
+      const ymdDash = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (ymdDash) return `${ymdDash[3]}.${ymdDash[2]}.${ymdDash[1]}`;
+      return raw;
+    }
+
+    function formatQty(val) {
+      const raw = String(val || "").trim();
+      if (!raw) return "";
+      const num = parseFloat(raw.replace(",", "."));
+      if (Number.isNaN(num)) return raw;
+      return num.toLocaleString("de-DE", { maximumFractionDigits: 4 });
+    }
+
     function formatMoney(val, curr = "EUR") {
       const num = parseFloat(val || 0);
       if (Number.isNaN(num)) return "0,00 €";
@@ -454,7 +472,6 @@
         } catch (_) {}
       }
 
-      // Fallback: пошук XML-фрагмента напряму в байтах PDF
       const rawText = new TextDecoder("latin1").decode(bytes);
       const markers = [
         { start: rawText.indexOf("<rsm:CrossIndustryInvoice"), endTag: "</rsm:CrossIndustryInvoice>" },
@@ -485,8 +502,8 @@
       document.getElementById("buyer").innerHTML =
         `${escapeHtml(d.buyerName)}<br><span style="color:var(--muted)">${renderLinesHtml(d.buyerAddrLines)}</span>`;
       document.getElementById("invNumber").textContent = d.number || "—";
-      document.getElementById("invDate").textContent = d.date || "—";
-      document.getElementById("dueDate").textContent = d.dueDate || "—";
+      document.getElementById("invDate").textContent = formatDateDe(d.date);
+      document.getElementById("dueDate").textContent = formatDateDe(d.dueDate);
       document.getElementById("leitwegId").textContent = d.leitweg || "—";
       document.getElementById("currency").textContent = d.currency || "EUR";
 
@@ -494,7 +511,7 @@
         <tr>
           <td>${escapeHtml(item.id)}</td>
           <td>${escapeHtml(item.name)}</td>
-          <td class="num">${escapeHtml(item.qty)}</td>
+          <td class="num">${escapeHtml(formatQty(item.qty))}</td>
           <td class="num">${escapeHtml(formatMoney(item.price, d.currency))}</td>
           <td class="num">${escapeHtml(formatMoney(item.total, d.currency))}</td>
         </tr>
