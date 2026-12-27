@@ -17,6 +17,8 @@
       --primary-hover: #1d4ed8;
       --green-bg: #dcfce7;
       --green-text: #166534;
+      --err-bg: #fef2f2;
+      --err-text: #991b1b;
     }
     * { box-sizing: border-box; }
     body {
@@ -79,19 +81,20 @@
       cursor: pointer;
       transition: 0.15s;
     }
-    button:hover { background: #f1f5f9; }
+    button:hover:not(:disabled) { background: #f1f5f9; }
+    button:disabled { opacity: 0.65; cursor: not-allowed; }
     .btn-primary {
       background: var(--primary);
       color: #fff;
       border-color: var(--primary);
     }
-    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
     .btn-pro {
       background: #0f172a;
       color: #fff;
       border-color: #0f172a;
     }
-    .btn-pro:hover { background: #1e293b; }
+    .btn-pro:hover:not(:disabled) { background: #1e293b; }
 
     /* Екран рахунку */
     #invoice-view { display: none; margin-top: 24px; }
@@ -172,7 +175,7 @@
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.5);
+      background: rgba(15, 23, 42, 0.55);
       align-items: center;
       justify-content: center;
       padding: 16px;
@@ -184,6 +187,7 @@
       max-width: 440px;
       width: 100%;
       padding: 24px;
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.2);
     }
     .modal h2 { margin: 0 0 8px; font-size: 1.2rem; }
     .modal p { margin: 0 0 16px; color: var(--muted); font-size: 0.92rem; }
@@ -194,6 +198,25 @@
       border-radius: 8px;
       margin-bottom: 12px;
       font-size: 0.95rem;
+    }
+    .form-notice {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      margin-bottom: 12px;
+    }
+    .form-notice.success {
+      display: block;
+      background: var(--green-bg);
+      color: var(--green-text);
+      font-weight: 500;
+    }
+    .form-notice.error {
+      display: block;
+      background: var(--err-bg);
+      color: var(--err-text);
+      font-weight: 500;
     }
 
     @media (max-width: 680px) {
@@ -220,18 +243,18 @@
       Alle Daten bleiben ausschließlich auf Ihrem Gerät.</p>
       <input type="file" id="fileInput" accept=".xml" hidden />
       <div class="actions">
-        <button class="btn-primary" onclick="document.getElementById('fileInput').click()">XML-Datei wählen</button>
-        <button id="demoBtn">Beispieldatei laden</button>
-        <button class="btn-pro" id="proBtnTop">Stapelverarbeitung → Excel/CSV (Pro)</button>
+        <button type="button" class="btn-primary" onclick="document.getElementById('fileInput').click()">XML-Datei wählen</button>
+        <button type="button" id="demoBtn">Beispieldatei laden</button>
+        <button type="button" class="btn-pro" id="proBtnTop">Stapelverarbeitung → Excel/CSV (Pro)</button>
       </div>
     </div>
 
     <div id="invoice-view">
       <div class="toolbar">
-        <button onclick="document.getElementById('fileInput').click()">Andere Datei öffnen</button>
+        <button type="button" onclick="document.getElementById('fileInput').click()">Andere Datei öffnen</button>
         <div class="actions">
-          <button class="btn-primary" onclick="window.print()">Als PDF speichern / Drucken</button>
-          <button class="btn-pro" id="proBtnBar">50+ Dateien → Excel/CSV (Pro)</button>
+          <button type="button" class="btn-primary" onclick="window.print()">Als PDF speichern / Drucken</button>
+          <button type="button" class="btn-pro" id="proBtnBar">50+ Dateien → Excel/CSV (Pro)</button>
         </div>
       </div>
 
@@ -287,16 +310,19 @@
   </div>
 
   <!-- Fake Door Modal для перевірки попиту -->
-  <div class="modal-backdrop" id="proModal">
+  <div class="modal-backdrop" id="proModal" role="dialog" aria-modal="true" aria-labelledby="proModalTitle">
     <div class="modal">
-      <h2>Stapelverarbeitung & Excel/DATEV-Export</h2>
+      <h2 id="proModalTitle">Stapelverarbeitung & Excel/DATEV-Export</h2>
       <p>Ziehen Sie 50+ E-Rechnungen gleichzeitig hinein und exportieren Sie alle Daten (Datum, Lieferant, Netto, MwSt., IBAN) als fertige Excel/CSV-Tabelle. Einmalig 19 € — kein Abo.</p>
-      <!-- Замініть action на ваш URL з Formspree -->
-      <form id="proForm" action="https://formspree.io/f/YOUR_FORM_ID" method="POST">
-        <input type="email" name="email" placeholder="ihre@email.de" required />
+
+      <div id="formNotice" class="form-notice" role="status" aria-live="polite"></div>
+
+      <form id="proForm" action="https://formspree.io/f/mbgyqepk" method="POST">
+        <input type="hidden" name="_subject" value="E-Rechnung Viewer Pro — Early Access" />
+        <input type="email" id="proEmail" name="email" placeholder="ihre@email.de" required />
         <div class="actions" style="justify-content:flex-end;">
           <button type="button" id="closeModal">Abbrechen</button>
-          <button type="submit" class="btn-primary">Early Access sichern</button>
+          <button type="submit" class="btn-primary" id="submitProBtn">Early Access sichern</button>
         </div>
       </form>
     </div>
@@ -349,19 +375,18 @@
     <cbc:ID>1</cbc:ID>
     <cbc:InvoicedQuantity>8</cbc:InvoicedQuantity>
     <cbc:LineExtensionAmount currencyID="EUR">960.00</cbc:LineExtensionAmount>
-    <cac:Item><cbc:Name>IT-Beratung &amp; Systemwartung (Stunden)</cbc:Name></cac:Item>
+    <cac:Item><cbc:Name>IT-Beratung & Systemwartung (Stunden)</cbc:Name></cac:Item>
     <cac:Price><cbc:PriceAmount currencyID="EUR">120.00</cbc:PriceAmount></cac:Price>
   </cac:InvoiceLine>
   <cac:InvoiceLine>
     <cbc:ID>2</cbc:ID>
     <cbc:InvoicedQuantity>1</cbc:InvoicedQuantity>
     <cbc:LineExtensionAmount currencyID="EUR">240.00</cbc:LineExtensionAmount>
-    <cac:Item><cbc:Name>Anfahrtspauschale &amp; Dokumentation</cbc:Name></cac:Item>
+    <cac:Item><cbc:Name>Anfahrtspauschale & Dokumentation</cbc:Name></cac:Item>
     <cac:Price><cbc:PriceAmount currencyID="EUR">240.00</cbc:PriceAmount></cac:Price>
   </cac:InvoiceLine>
 </Invoice>`;
 
-    // Допоміжна функція пошуку тегу незалежно від XML-простору імен (namespace)
     function getText(parent, localName) {
       if (!parent) return "";
       const els = parent.getElementsByTagNameNS("*", localName);
@@ -381,10 +406,9 @@
       }
 
       const isCII = doc.documentElement.localName === "CrossIndustryInvoice";
-      let data = { items: [] };
+      const data = { items: [] };
 
       if (!isCII) {
-        // --- UBL (XRechnung) ---
         data.number = getText(doc, "ID");
         data.date = getText(doc, "IssueDate");
         data.dueDate = getText(doc, "DueDate") || "—";
@@ -418,7 +442,6 @@
           });
         }
       } else {
-        // --- CII (ZUGFeRD / XRechnung CII) ---
         const header = doc.getElementsByTagNameNS("*", "ExchangedDocument")[0];
         data.number = getText(header, "ID");
         data.date = getText(header, "DateTimeString");
@@ -479,7 +502,6 @@
       document.getElementById("taxTotal").textContent = formatMoney(d.tax, d.currency);
       document.getElementById("grossTotal").textContent = formatMoney(d.gross, d.currency);
 
-      // Генерація GiroCode (EPC069-12)
       const giroBox = document.getElementById("giroBox");
       const qrEl = document.getElementById("qrcode");
       qrEl.innerHTML = "";
@@ -510,7 +532,6 @@
       document.getElementById("invoice-view").style.display = "block";
     }
 
-    // --- Події інтерфейсу ---
     function handleFile(file) {
       if (!file) return;
       const reader = new FileReader();
@@ -532,12 +553,87 @@
 
     document.getElementById("demoBtn").addEventListener("click", () => parseAndRender(DEMO_XML));
 
-    // Модалка Pro
+    // --- Модалка Pro та AJAX-відправка на Formspree ---
     const proModal = document.getElementById("proModal");
+    const proForm = document.getElementById("proForm");
+    const proEmail = document.getElementById("proEmail");
+    const submitProBtn = document.getElementById("submitProBtn");
+    const formNotice = document.getElementById("formNotice");
+
+    function resetNotice() {
+      formNotice.className = "form-notice";
+      formNotice.textContent = "";
+    }
+
+    function openProModal() {
+      resetNotice();
+      submitProBtn.disabled = false;
+      submitProBtn.textContent = "Early Access sichern";
+      proModal.style.display = "flex";
+      setTimeout(() => proEmail.focus(), 30);
+    }
+
+    function closeProModal() {
+      proModal.style.display = "none";
+    }
+
     ["proBtnTop", "proBtnBar"].forEach(id => {
-      document.getElementById(id).addEventListener("click", () => proModal.style.display = "flex");
+      document.getElementById(id).addEventListener("click", openProModal);
     });
-    document.getElementById("closeModal").addEventListener("click", () => proModal.style.display = "none");
+    document.getElementById("closeModal").addEventListener("click", closeProModal);
+    proModal.addEventListener("click", (e) => {
+      if (e.target === proModal) closeProModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && proModal.style.display === "flex") closeProModal();
+    });
+
+    proForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      resetNotice();
+
+      const email = proEmail.value.trim();
+      if (!email) {
+        formNotice.className = "form-notice error";
+        formNotice.textContent = "Bitte geben Sie eine gültige E-Mail-Adresse ein.";
+        return;
+      }
+
+      submitProBtn.disabled = true;
+      submitProBtn.textContent = "Wird gesendet...";
+
+      try {
+        const res = await fetch(proForm.action, {
+          method: "POST",
+          body: new FormData(proForm),
+          headers: { "Accept": "application/json" }
+        });
+
+        if (res.ok) {
+          proForm.reset();
+          formNotice.className = "form-notice success";
+          formNotice.textContent = "Danke! Ihre E-Mail wurde für den Early Access (19 € einmalig) vorgemerkt. Sie werden nicht auf Formspree weitergeleitet.";
+          submitProBtn.textContent = "Gespeichert";
+        } else {
+          let errMsg = "Senden fehlgeschlagen. Bitte versuchen Sie es später erneut.";
+          try {
+            const data = await res.json();
+            if (data && Array.isArray(data.errors) && data.errors.length) {
+              errMsg = data.errors.map(item => item.message).join(" ");
+            }
+          } catch (_) {}
+          formNotice.className = "form-notice error";
+          formNotice.textContent = errMsg;
+          submitProBtn.disabled = false;
+          submitProBtn.textContent = "Early Access sichern";
+        }
+      } catch (_) {
+        formNotice.className = "form-notice error";
+        formNotice.textContent = "Netzwerkfehler. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.";
+        submitProBtn.disabled = false;
+        submitProBtn.textContent = "Early Access sichern";
+      }
+    });
   </script>
 </body>
 </html>
