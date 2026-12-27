@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>E-Rechnung Viewer — 100 % lokal im Browser</title>
+  <!-- Легка бібліотека для генерації QR-коду (GiroCode) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --green-bg: #dcfce7;
+      --green-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 24px 16px 64px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .badge {
+      background: var(--green-bg);
+      color: var(--green-text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+    .dropzone {
+      background: var(--card);
+      border: 2px dashed #94a3b8;
+      border-radius: 12px;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+    .dropzone p { margin: 0 0 14px; color: var(--muted); }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+    button, .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    button:hover { background: #f1f5f9; }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-pro {
+      background: #0f172a;
+      color: #fff;
+      border-color: #0f172a;
+    }
+    .btn-pro:hover { background: #1e293b; }
+
+    /* Екран рахунку */
+    #invoice-view { display: none; margin-top: 24px; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .invoice-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 32px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .inv-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
+    .inv-meta {
+      background: #f8fafc;
+      padding: 14px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .inv-meta div { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .inv-meta span:first-child { color: var(--muted); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .num { text-align: right; white-space: nowrap; }
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 24px;
+      align-items: start;
+      margin-top: 24px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+    }
+    .totals { max-width: 300px; margin-left: auto; width: 100%; }
+    .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
+    .totals .grand {
+      font-size: 1.15rem;
+      font-weight: 700;
+      border-top: 2px solid var(--text);
+      margin-top: 6px;
+      padding-top: 8px;
+    }
+    .giro-box {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    #qrcode { background: #fff; padding: 6px; border-radius: 6px; }
+    .giro-info { font-size: 0.85rem; }
+    .giro-info strong { display: block; margin-bottom: 4px; font-size: 0.92rem; }
+
+    /* Модалка Fake Door (Pro) */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal {
+      background: #fff;
+      border-radius: 12px;
+      max-width: 440px;
+      width: 100%;
+      padding: 24px;
+    }
+    .modal h2 { margin: 0 0 8px; font-size: 1.2rem; }
+    .modal p { margin: 0 0 16px; color: var(--muted); font-size: 0.92rem; }
+    .modal input[type="email"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 12px;
+      font-size: 0.95rem;
+    }
+
+    @media (max-width: 680px) {
+      .inv-grid, .bottom-grid { grid-template-columns: 1fr; }
+      .invoice-card { padding: 20px; }
+    }
+    @media print {
+      body { background: #fff; }
+      header, .dropzone, .toolbar, .modal-backdrop { display: none !important; }
+      .container { padding: 0; max-width: 100%; }
+      .invoice-card { border: none; box-shadow: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>E-Rechnung Viewer</h1>
+      <span class="badge">100 % lokal im Browser — DSGVO-konform</span>
+    </header>
+
+    <div class="dropzone" id="dropzone">
+      <p><strong>XRechnung (.xml)</strong> hierher ziehen oder Datei auswählen.<br>
+      Alle Daten bleiben ausschließlich auf Ihrem Gerät.</p>
+      <input type="file" id="fileInput" accept=".xml" hidden />
+      <div class="actions">
+        <button class="btn-primary" onclick="document.getElementById('fileInput').click()">XML-Datei wählen</button>
+        <button id="demoBtn">Beispieldatei laden</button>
+        <button class="btn-pro" id="proBtnTop">Stapelverarbeitung → Excel/CSV (Pro)</button>
+      </div>
+    </div>
+
+    <div id="invoice-view">
+      <div class="toolbar">
+        <button onclick="document.getElementById('fileInput').click()">Andere Datei öffnen</button>
+        <div class="actions">
+          <button class="btn-primary" onclick="window.print()">Als PDF speichern / Drucken</button>
+          <button class="btn-pro" id="proBtnBar">50+ Dateien → Excel/CSV (Pro)</button>
+        </div>
+      </div>
+
+      <div class="invoice-card">
+        <div class="inv-grid">
+          <div>
+            <small style="color:var(--muted)">Verkäufer</small>
+            <div id="seller" style="font-weight:600; margin-bottom:14px;"></div>
+            <small style="color:var(--muted)">Käufer</small>
+            <div id="buyer"></div>
+          </div>
+          <div class="inv-meta">
+            <div><span>Rechnungsnr.:</span><strong id="invNumber">—</strong></div>
+            <div><span>Datum:</span><span id="invDate">—</span></div>
+            <div><span>Fällig am:</span><span id="dueDate">—</span></div>
+            <div><span>Leitweg-ID:</span><span id="leitwegId">—</span></div>
+            <div><span>Währung:</span><span id="currency">EUR</span></div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Pos.</th>
+              <th>Beschreibung</th>
+              <th class="num">Menge</th>
+              <th class="num">Einzelpreis</th>
+              <th class="num">Gesamt</th>
+            </tr>
+          </thead>
+          <tbody id="itemsBody"></tbody>
+        </table>
+
+        <div class="bottom-grid">
+          <div class="giro-box" id="giroBox" style="display:none;">
+            <div id="qrcode"></div>
+            <div class="giro-info">
+              <strong>GiroCode (EPC-QR)</strong>
+              <div>IBAN: <span id="ibanText"></span></div>
+              <div>BIC: <span id="bicText"></span></div>
+              <div style="color:var(--muted); margin-top:4px;">Mit Banking-App scannen & direkt überweisen</div>
+            </div>
+          </div>
+
+          <div class="totals">
+            <div><span>Nettobetrag:</span><span id="netTotal">0,00 €</span></div>
+            <div><span>MwSt.:</span><span id="taxTotal">0,00 €</span></div>
+            <div class="grand"><span>Gesamtbetrag:</span><span id="grossTotal">0,00 €</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fake Door Modal для перевірки попиту -->
+  <div class="modal-backdrop" id="proModal">
+    <div class="modal">
+      <h2>Stapelverarbeitung & Excel/DATEV-Export</h2>
+      <p>Ziehen Sie 50+ E-Rechnungen gleichzeitig hinein und exportieren Sie alle Daten (Datum, Lieferant, Netto, MwSt., IBAN) als fertige Excel/CSV-Tabelle. Einmalig 19 € — kein Abo.</p>
+      <!-- Замініть action на ваш URL з Formspree -->
+      <form id="proForm" action="https://formspree.io/f/YOUR_FORM_ID" method="POST">
+        <input type="email" name="email" placeholder="ihre@email.de" required />
+        <div class="actions" style="justify-content:flex-end;">
+          <button type="button" id="closeModal">Abbrechen</button>
+          <button type="submit" class="btn-primary">Early Access sichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // --- Демо-рахунок у форматі XRechnung (UBL) ---
+    const DEMO_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+         xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+         xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:ID>RE-2026-0418</cbc:ID>
+  <cbc:IssueDate>2026-12-15</cbc:IssueDate>
+  <cbc:DueDate>2026-12-29</cbc:DueDate>
+  <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
+  <cbc:BuyerReference>991-12345-67</cbc:BuyerReference>
+  <cac:AccountingSupplierParty>
+    <cac:Party>
+      <cac:PartyName><cbc:Name>MusterTech GmbH</cbc:Name></cac:PartyName>
+      <cac:PostalAddress>
+        <cbc:StreetName>Friedrichstraße 120</cbc:StreetName>
+        <cbc:PostalZone>10117</cbc:PostalZone>
+        <cbc:CityName>Berlin</cbc:CityName>
+      </cac:PostalAddress>
+    </cac:Party>
+  </cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty>
+    <cac:Party>
+      <cac:PartyName><cbc:Name>Schmidt Handwerk e.K.</cbc:Name></cac:PartyName>
+      <cac:PostalAddress>
+        <cbc:StreetName>Hauptstraße 45</cbc:StreetName>
+        <cbc:PostalZone>80331</cbc:PostalZone>
+        <cbc:CityName>München</cbc:CityName>
+      </cac:PostalAddress>
+    </cac:Party>
+  </cac:AccountingCustomerParty>
+  <cac:PaymentMeans>
+    <cac:PayeeFinancialAccount>
+      <cbc:ID>DE89370400440532013000</cbc:ID>
+      <cac:FinancialInstitutionBranch><cbc:ID>COBADEFFXXX</cbc:ID></cac:FinancialInstitutionBranch>
+    </cac:PayeeFinancialAccount>
+  </cac:PaymentMeans>
+  <cac:TaxTotal><cbc:TaxAmount currencyID="EUR">228.00</cbc:TaxAmount></cac:TaxTotal>
+  <cac:LegalMonetaryTotal>
+    <cbc:TaxExclusiveAmount currencyID="EUR">1200.00</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="EUR">1428.00</cbc:TaxInclusiveAmount>
+    <cbc:PayableAmount currencyID="EUR">1428.00</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>
+  <cac:InvoiceLine>
+    <cbc:ID>1</cbc:ID>
+    <cbc:InvoicedQuantity>8</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="EUR">960.00</cbc:LineExtensionAmount>
+    <cac:Item><cbc:Name>IT-Beratung &amp; Systemwartung (Stunden)</cbc:Name></cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="EUR">120.00</cbc:PriceAmount></cac:Price>
+  </cac:InvoiceLine>
+  <cac:InvoiceLine>
+    <cbc:ID>2</cbc:ID>
+    <cbc:InvoicedQuantity>1</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="EUR">240.00</cbc:LineExtensionAmount>
+    <cac:Item><cbc:Name>Anfahrtspauschale &amp; Dokumentation</cbc:Name></cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="EUR">240.00</cbc:PriceAmount></cac:Price>
+  </cac:InvoiceLine>
+</Invoice>`;
+
+    // Допоміжна функція пошуку тегу незалежно від XML-простору імен (namespace)
+    function getText(parent, localName) {
+      if (!parent) return "";
+      const els = parent.getElementsByTagNameNS("*", localName);
+      return els.length ? els[0].textContent.trim() : "";
+    }
+
+    function formatMoney(val, curr = "EUR") {
+      const num = parseFloat(val || 0);
+      return num.toLocaleString("de-DE", { style: "currency", currency: curr });
+    }
+
+    function parseAndRender(xmlString) {
+      const doc = new DOMParser().parseFromString(xmlString, "application/xml");
+      if (doc.querySelector("parsererror")) {
+        alert("Fehler: Ungültige XML-Datei.");
+        return;
+      }
+
+      const isCII = doc.documentElement.localName === "CrossIndustryInvoice";
+      let data = { items: [] };
+
+      if (!isCII) {
+        // --- UBL (XRechnung) ---
+        data.number = getText(doc, "ID");
+        data.date = getText(doc, "IssueDate");
+        data.dueDate = getText(doc, "DueDate") || "—";
+        data.leitweg = getText(doc, "BuyerReference") || "—";
+        data.currency = getText(doc, "DocumentCurrencyCode") || "EUR";
+
+        const sup = doc.getElementsByTagNameNS("*", "AccountingSupplierParty")[0];
+        const cust = doc.getElementsByTagNameNS("*", "AccountingCustomerParty")[0];
+        data.sellerName = getText(sup, "Name") || getText(sup, "RegistrationName");
+        data.sellerAddr = [getText(sup, "StreetName"), `${getText(sup, "PostalZone")} ${getText(sup, "CityName")}`.trim()].filter(Boolean).join("<br>");
+        data.buyerName = getText(cust, "Name") || getText(cust, "RegistrationName");
+        data.buyerAddr = [getText(cust, "StreetName"), `${getText(cust, "PostalZone")} ${getText(cust, "CityName")}`.trim()].filter(Boolean).join("<br>");
+
+        const pay = doc.getElementsByTagNameNS("*", "PayeeFinancialAccount")[0];
+        data.iban = getText(pay, "ID").replace(/\s+/g, "");
+        const branch = doc.getElementsByTagNameNS("*", "FinancialInstitutionBranch")[0];
+        data.bic = getText(branch, "ID");
+
+        data.net = getText(doc, "TaxExclusiveAmount");
+        data.tax = getText(doc, "TaxAmount");
+        data.gross = getText(doc, "PayableAmount") || getText(doc, "TaxInclusiveAmount");
+
+        const lines = doc.getElementsByTagNameNS("*", "InvoiceLine");
+        for (const line of lines) {
+          data.items.push({
+            id: getText(line, "ID"),
+            name: getText(line.getElementsByTagNameNS("*", "Item")[0], "Name"),
+            qty: getText(line, "InvoicedQuantity"),
+            price: getText(line.getElementsByTagNameNS("*", "Price")[0], "PriceAmount"),
+            total: getText(line, "LineExtensionAmount")
+          });
+        }
+      } else {
+        // --- CII (ZUGFeRD / XRechnung CII) ---
+        const header = doc.getElementsByTagNameNS("*", "ExchangedDocument")[0];
+        data.number = getText(header, "ID");
+        data.date = getText(header, "DateTimeString");
+        data.dueDate = getText(doc.getElementsByTagNameNS("*", "DueDateDateTime")[0], "DateTimeString") || "—";
+        data.leitweg = getText(doc, "BuyerReference") || "—";
+        data.currency = getText(doc, "InvoiceCurrencyCode") || "EUR";
+
+        const sup = doc.getElementsByTagNameNS("*", "SellerTradeParty")[0];
+        const cust = doc.getElementsByTagNameNS("*", "BuyerTradeParty")[0];
+        data.sellerName = getText(sup, "Name");
+        data.sellerAddr = [getText(sup, "LineOne"), `${getText(sup, "PostcodeCode")} ${getText(sup, "CityName")}`.trim()].filter(Boolean).join("<br>");
+        data.buyerName = getText(cust, "Name");
+        data.buyerAddr = [getText(cust, "LineOne"), `${getText(cust, "PostcodeCode")} ${getText(cust, "CityName")}`.trim()].filter(Boolean).join("<br>");
+
+        data.iban = getText(doc, "IBANID").replace(/\s+/g, "");
+        data.bic = getText(doc, "BICID");
+
+        const sum = doc.getElementsByTagNameNS("*", "SpecifiedTradeSettlementHeaderMonetarySummation")[0];
+        data.net = getText(sum, "TaxBasisTotalAmount");
+        data.tax = getText(sum, "TaxTotalAmount");
+        data.gross = getText(sum, "DuePayableAmount") || getText(sum, "GrandTotalAmount");
+
+        const lines = doc.getElementsByTagNameNS("*", "IncludedSupplyChainTradeLineItem");
+        for (const line of lines) {
+          data.items.push({
+            id: getText(line, "LineID"),
+            name: getText(line.getElementsByTagNameNS("*", "SpecifiedTradeProduct")[0], "Name"),
+            qty: getText(line, "BilledQuantity"),
+            price: getText(line.getElementsByTagNameNS("*", "NetPriceProductTradePrice")[0], "ChargeAmount"),
+            total: getText(line, "LineTotalAmount")
+          });
+        }
+      }
+
+      renderInvoice(data);
+    }
+
+    function renderInvoice(d) {
+      document.getElementById("seller").innerHTML = `${d.sellerName}<br><span style="font-weight:400;color:var(--muted)">${d.sellerAddr}</span>`;
+      document.getElementById("buyer").innerHTML = `${d.buyerName}<br><span style="color:var(--muted)">${d.buyerAddr}</span>`;
+      document.getElementById("invNumber").textContent = d.number || "—";
+      document.getElementById("invDate").textContent = d.date || "—";
+      document.getElementById("dueDate").textContent = d.dueDate;
+      document.getElementById("leitwegId").textContent = d.leitweg;
+      document.getElementById("currency").textContent = d.currency;
+
+      document.getElementById("itemsBody").innerHTML = d.items.map(item => `
+        <tr>
+          <td>${item.id}</td>
+          <td>${item.name}</td>
+          <td class="num">${item.qty}</td>
+          <td class="num">${formatMoney(item.price, d.currency)}</td>
+          <td class="num">${formatMoney(item.total, d.currency)}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("netTotal").textContent = formatMoney(d.net, d.currency);
+      document.getElementById("taxTotal").textContent = formatMoney(d.tax, d.currency);
+      document.getElementById("grossTotal").textContent = formatMoney(d.gross, d.currency);
+
+      // Генерація GiroCode (EPC069-12)
+      const giroBox = document.getElementById("giroBox");
+      const qrEl = document.getElementById("qrcode");
+      qrEl.innerHTML = "";
+      if (d.iban && d.gross) {
+        const amount = parseFloat(d.gross).toFixed(2);
+        const epcPayload = [
+          "BCD",
+          "002",
+          "1",
+          "SCT",
+          d.bic || "",
+          (d.sellerName || "").slice(0, 70),
+          d.iban,
+          `EUR${amount}`,
+          "",
+          "",
+          `Rechnung ${d.number}`.slice(0, 140)
+        ].join("\n");
+
+        new QRCode(qrEl, { text: epcPayload, width: 112, height: 112, correctLevel: QRCode.CorrectLevel.M });
+        document.getElementById("ibanText").textContent = d.iban;
+        document.getElementById("bicText").textContent = d.bic || "—";
+        giroBox.style.display = "flex";
+      } else {
+        giroBox.style.display = "none";
+      }
+
+      document.getElementById("invoice-view").style.display = "block";
+    }
+
+    // --- Події інтерфейсу ---
+    function handleFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => parseAndRender(e.target.result);
+      reader.readAsText(file);
+    }
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+
+    fileInput.addEventListener("change", e => handleFile(e.target.files[0]));
+    dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    document.getElementById("demoBtn").addEventListener("click", () => parseAndRender(DEMO_XML));
+
+    // Модалка Pro
+    const proModal = document.getElementById("proModal");
+    ["proBtnTop", "proBtnBar"].forEach(id => {
+      document.getElementById(id).addEventListener("click", () => proModal.style.display = "flex");
+    });
+    document.getElementById("closeModal").addEventListener("click", () => proModal.style.display = "none");
+  </script>
+</body>
+</html>
