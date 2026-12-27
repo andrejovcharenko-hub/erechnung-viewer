@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>E-Rechnung Viewer — 100 % lokal im Browser</title>
-  <!-- Легка бібліотека для генерації QR-коду (GiroCode) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
     :root {
@@ -56,7 +55,6 @@
       border-radius: 12px;
       padding: 36px 20px;
       text-align: center;
-      cursor: pointer;
       transition: border-color 0.2s, background 0.2s;
     }
     .dropzone.dragover {
@@ -96,7 +94,6 @@
     }
     .btn-pro:hover:not(:disabled) { background: #1e293b; }
 
-    /* Екран рахунку */
     #invoice-view { display: none; margin-top: 24px; }
     .toolbar {
       display: flex;
@@ -170,7 +167,6 @@
     .giro-info { font-size: 0.85rem; }
     .giro-info strong { display: block; margin-bottom: 4px; font-size: 0.92rem; }
 
-    /* Модалка Fake Door (Pro) */
     .modal-backdrop {
       display: none;
       position: fixed;
@@ -243,7 +239,7 @@
       Alle Daten bleiben ausschließlich auf Ihrem Gerät.</p>
       <input type="file" id="fileInput" accept=".xml" hidden />
       <div class="actions">
-        <button type="button" class="btn-primary" onclick="document.getElementById('fileInput').click()">XML-Datei wählen</button>
+        <button type="button" class="btn-primary" id="pickFileBtn">XML-Datei wählen</button>
         <button type="button" id="demoBtn">Beispieldatei laden</button>
         <button type="button" class="btn-pro" id="proBtnTop">Stapelverarbeitung → Excel/CSV (Pro)</button>
       </div>
@@ -251,9 +247,9 @@
 
     <div id="invoice-view">
       <div class="toolbar">
-        <button type="button" onclick="document.getElementById('fileInput').click()">Andere Datei öffnen</button>
+        <button type="button" id="pickOtherBtn">Andere Datei öffnen</button>
         <div class="actions">
-          <button type="button" class="btn-primary" onclick="window.print()">Als PDF speichern / Drucken</button>
+          <button type="button" class="btn-primary" id="printBtn">Als PDF speichern / Drucken</button>
           <button type="button" class="btn-pro" id="proBtnBar">50+ Dateien → Excel/CSV (Pro)</button>
         </div>
       </div>
@@ -309,7 +305,6 @@
     </div>
   </div>
 
-  <!-- Fake Door Modal для перевірки попиту -->
   <div class="modal-backdrop" id="proModal" role="dialog" aria-modal="true" aria-labelledby="proModalTitle">
     <div class="modal">
       <h2 id="proModalTitle">Stapelverarbeitung & Excel/DATEV-Export</h2>
@@ -329,7 +324,6 @@
   </div>
 
   <script>
-    // --- Демо-рахунок у форматі XRechnung (UBL) ---
     const DEMO_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
          xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -375,14 +369,14 @@
     <cbc:ID>1</cbc:ID>
     <cbc:InvoicedQuantity>8</cbc:InvoicedQuantity>
     <cbc:LineExtensionAmount currencyID="EUR">960.00</cbc:LineExtensionAmount>
-    <cac:Item><cbc:Name>IT-Beratung & Systemwartung (Stunden)</cbc:Name></cac:Item>
+    <cac:Item><cbc:Name>IT-Beratung und Systemwartung (Stunden)</cbc:Name></cac:Item>
     <cac:Price><cbc:PriceAmount currencyID="EUR">120.00</cbc:PriceAmount></cac:Price>
   </cac:InvoiceLine>
   <cac:InvoiceLine>
     <cbc:ID>2</cbc:ID>
     <cbc:InvoicedQuantity>1</cbc:InvoicedQuantity>
     <cbc:LineExtensionAmount currencyID="EUR">240.00</cbc:LineExtensionAmount>
-    <cac:Item><cbc:Name>Anfahrtspauschale & Dokumentation</cbc:Name></cac:Item>
+    <cac:Item><cbc:Name>Anfahrtspauschale und Dokumentation</cbc:Name></cac:Item>
     <cac:Price><cbc:PriceAmount currencyID="EUR">240.00</cbc:PriceAmount></cac:Price>
   </cac:InvoiceLine>
 </Invoice>`;
@@ -404,7 +398,70 @@
 
     function formatMoney(val, curr = "EUR") {
       const num = parseFloat(val || 0);
-      return num.toLocaleString("de-DE", { style: "currency", currency: curr });
+      if (Number.isNaN(num)) return "0,00 €";
+      try {
+        return num.toLocaleString("de-DE", { style: "currency", currency: curr || "EUR" });
+      } catch (_) {
+        return `${num.toFixed(2)} ${curr || "EUR"}`;
+      }
+    }
+
+    function renderInvoice(d) {
+      document.getElementById("seller").innerHTML = `${escapeHtml(d.sellerName)}<br><span style="font-weight:400;color:var(--muted)">${escapeHtml(d.sellerAddr).replace(/<br>/g, "<br>")}</span>`;
+      document.getElementById("buyer").innerHTML = `${escapeHtml(d.buyerName)}<br><span style="color:var(--muted)">${escapeHtml(d.buyerAddr).replace(/<br>/g, "<br>")}</span>`;
+      document.getElementById("invNumber").textContent = d.number || "—";
+      document.getElementById("invDate").textContent = d.date || "—";
+      document.getElementById("dueDate").textContent = d.dueDate || "—";
+      document.getElementById("leitwegId").textContent = d.leitweg || "—";
+      document.getElementById("currency").textContent = d.currency || "EUR";
+
+      document.getElementById("itemsBody").innerHTML = d.items.map(item => `
+        <tr>
+          <td>${escapeHtml(item.id)}</td>
+          <td>${escapeHtml(item.name)}</td>
+          <td class="num">${escapeHtml(item.qty)}</td>
+          <td class="num">${escapeHtml(formatMoney(item.price, d.currency))}</td>
+          <td class="num">${escapeHtml(formatMoney(item.total, d.currency))}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("netTotal").textContent = formatMoney(d.net, d.currency);
+      document.getElementById("taxTotal").textContent = formatMoney(d.tax, d.currency);
+      document.getElementById("grossTotal").textContent = formatMoney(d.gross, d.currency);
+
+      const giroBox = document.getElementById("giroBox");
+      const qrEl = document.getElementById("qrcode");
+      qrEl.innerHTML = "";
+
+      if (d.iban && d.gross && typeof QRCode !== "undefined") {
+        try {
+          const amount = parseFloat(d.gross).toFixed(2);
+          const epcPayload = [
+            "BCD",
+            "002",
+            "1",
+            "SCT",
+            d.bic || "",
+            (d.sellerName || "").slice(0, 70),
+            d.iban,
+            `EUR${amount}`,
+            "",
+            "",
+            `Rechnung ${d.number || ""}`.slice(0, 140)
+          ].join("\n");
+
+          new QRCode(qrEl, { text: epcPayload, width: 112, height: 112, correctLevel: QRCode.CorrectLevel.M });
+          document.getElementById("ibanText").textContent = d.iban;
+          document.getElementById("bicText").textContent = d.bic || "—";
+          giroBox.style.display = "flex";
+        } catch (_) {
+          giroBox.style.display = "none";
+        }
+      } else {
+        giroBox.style.display = "none";
+      }
+
+      document.getElementById("invoice-view").style.display = "block";
     }
 
     function parseAndRender(xmlString) {
@@ -488,59 +545,6 @@
       renderInvoice(data);
     }
 
-    function renderInvoice(d) {
-      document.getElementById("seller").innerHTML = `${escapeHtml(d.sellerName)}<br><span style="font-weight:400;color:var(--muted)">${escapeHtml(d.sellerAddr).replace(/<br>/g, "<br>")}</span>`;
-      document.getElementById("buyer").innerHTML = `${escapeHtml(d.buyerName)}<br><span style="color:var(--muted)">${escapeHtml(d.buyerAddr).replace(/<br>/g, "<br>")}</span>`;
-      document.getElementById("invNumber").textContent = d.number || "—";
-      document.getElementById("invDate").textContent = d.date || "—";
-      document.getElementById("dueDate").textContent = d.dueDate;
-      document.getElementById("leitwegId").textContent = d.leitweg;
-      document.getElementById("currency").textContent = d.currency;
-
-      document.getElementById("itemsBody").innerHTML = d.items.map(item => `
-        <tr>
-          <td>${escapeHtml(item.id)}</td>
-          <td>${escapeHtml(item.name)}</td>
-          <td class="num">${escapeHtml(item.qty)}</td>
-          <td class="num">${escapeHtml(formatMoney(item.price, d.currency))}</td>
-          <td class="num">${escapeHtml(formatMoney(item.total, d.currency))}</td>
-        </tr>
-      `).join("");
-
-      document.getElementById("netTotal").textContent = formatMoney(d.net, d.currency);
-      document.getElementById("taxTotal").textContent = formatMoney(d.tax, d.currency);
-      document.getElementById("grossTotal").textContent = formatMoney(d.gross, d.currency);
-
-      const giroBox = document.getElementById("giroBox");
-      const qrEl = document.getElementById("qrcode");
-      qrEl.innerHTML = "";
-      if (d.iban && d.gross) {
-        const amount = parseFloat(d.gross).toFixed(2);
-        const epcPayload = [
-          "BCD",
-          "002",
-          "1",
-          "SCT",
-          d.bic || "",
-          (d.sellerName || "").slice(0, 70),
-          d.iban,
-          `EUR${amount}`,
-          "",
-          "",
-          `Rechnung ${d.number}`.slice(0, 140)
-        ].join("\n");
-
-        new QRCode(qrEl, { text: epcPayload, width: 112, height: 112, correctLevel: QRCode.CorrectLevel.M });
-        document.getElementById("ibanText").textContent = d.iban;
-        document.getElementById("bicText").textContent = d.bic || "—";
-        giroBox.style.display = "flex";
-      } else {
-        giroBox.style.display = "none";
-      }
-
-      document.getElementById("invoice-view").style.display = "block";
-    }
-
     function handleFile(file) {
       if (!file) return;
       const reader = new FileReader();
@@ -548,100 +552,111 @@
       reader.readAsText(file);
     }
 
-    const dropzone = document.getElementById("dropzone");
-    const fileInput = document.getElementById("fileInput");
+    document.addEventListener("DOMContentLoaded", () => {
+      const dropzone = document.getElementById("dropzone");
+      const fileInput = document.getElementById("fileInput");
+      const pickFileBtn = document.getElementById("pickFileBtn");
+      const pickOtherBtn = document.getElementById("pickOtherBtn");
+      const printBtn = document.getElementById("printBtn");
+      const demoBtn = document.getElementById("demoBtn");
 
-    fileInput.addEventListener("change", e => handleFile(e.target.files[0]));
-    dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("dragover"); });
-    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
-    dropzone.addEventListener("drop", e => {
-      e.preventDefault();
-      dropzone.classList.remove("dragover");
-      handleFile(e.dataTransfer.files[0]);
-    });
+      const proModal = document.getElementById("proModal");
+      const proForm = document.getElementById("proForm");
+      const proEmail = document.getElementById("proEmail");
+      const submitProBtn = document.getElementById("submitProBtn");
+      const formNotice = document.getElementById("formNotice");
+      const closeModalBtn = document.getElementById("closeModal");
 
-    document.getElementById("demoBtn").addEventListener("click", () => parseAndRender(DEMO_XML));
+      pickFileBtn?.addEventListener("click", () => fileInput?.click());
+      pickOtherBtn?.addEventListener("click", () => fileInput?.click());
+      printBtn?.addEventListener("click", () => window.print());
 
-    // --- Модалка Pro та AJAX-відправка на Formspree ---
-    const proModal = document.getElementById("proModal");
-    const proForm = document.getElementById("proForm");
-    const proEmail = document.getElementById("proEmail");
-    const submitProBtn = document.getElementById("submitProBtn");
-    const formNotice = document.getElementById("formNotice");
+      fileInput?.addEventListener("change", e => handleFile(e.target.files[0]));
+      dropzone?.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("dragover"); });
+      dropzone?.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+      dropzone?.addEventListener("drop", e => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+        handleFile(e.dataTransfer.files[0]);
+      });
 
-    function resetNotice() {
-      formNotice.className = "form-notice";
-      formNotice.textContent = "";
-    }
+      demoBtn?.addEventListener("click", () => parseAndRender(DEMO_XML));
 
-    function openProModal() {
-      resetNotice();
-      submitProBtn.disabled = false;
-      submitProBtn.textContent = "Early Access sichern";
-      proModal.style.display = "flex";
-      setTimeout(() => proEmail.focus(), 30);
-    }
-
-    function closeProModal() {
-      proModal.style.display = "none";
-    }
-
-    ["proBtnTop", "proBtnBar"].forEach(id => {
-      document.getElementById(id).addEventListener("click", openProModal);
-    });
-    document.getElementById("closeModal").addEventListener("click", closeProModal);
-    proModal.addEventListener("click", (e) => {
-      if (e.target === proModal) closeProModal();
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && proModal.style.display === "flex") closeProModal();
-    });
-
-    proForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      resetNotice();
-
-      const email = proEmail.value.trim();
-      if (!email) {
-        formNotice.className = "form-notice error";
-        formNotice.textContent = "Bitte geben Sie eine gültige E-Mail-Adresse ein.";
-        return;
+      function resetNotice() {
+        formNotice.className = "form-notice";
+        formNotice.textContent = "";
       }
 
-      submitProBtn.disabled = true;
-      submitProBtn.textContent = "Wird gesendet...";
+      function openProModal() {
+        resetNotice();
+        submitProBtn.disabled = false;
+        submitProBtn.textContent = "Early Access sichern";
+        proModal.style.display = "flex";
+        setTimeout(() => proEmail?.focus(), 30);
+      }
 
-      try {
-        const res = await fetch(proForm.action, {
-          method: "POST",
-          body: new FormData(proForm),
-          headers: { "Accept": "application/json" }
-        });
+      function closeProModal() {
+        proModal.style.display = "none";
+      }
 
-        if (res.ok) {
-          proForm.reset();
-          formNotice.className = "form-notice success";
-          formNotice.textContent = "Danke! Ihre E-Mail wurde für den Early Access (19 € einmalig) vorgemerkt. Sie werden nicht auf Formspree weitergeleitet.";
-          submitProBtn.textContent = "Gespeichert";
-        } else {
-          let errMsg = "Senden fehlgeschlagen. Bitte versuchen Sie es später erneut.";
-          try {
-            const data = await res.json();
-            if (data && Array.isArray(data.errors) && data.errors.length) {
-              errMsg = data.errors.map(item => item.message).join(" ");
-            }
-          } catch (_) {}
+      ["proBtnTop", "proBtnBar"].forEach(id => {
+        document.getElementById(id)?.addEventListener("click", openProModal);
+      });
+
+      closeModalBtn?.addEventListener("click", closeProModal);
+      proModal?.addEventListener("click", e => {
+        if (e.target === proModal) closeProModal();
+      });
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && proModal.style.display === "flex") closeProModal();
+      });
+
+      proForm?.addEventListener("submit", async e => {
+        e.preventDefault();
+        resetNotice();
+
+        const email = proEmail.value.trim();
+        if (!email) {
           formNotice.className = "form-notice error";
-          formNotice.textContent = errMsg;
+          formNotice.textContent = "Bitte geben Sie eine gültige E-Mail-Adresse ein.";
+          return;
+        }
+
+        submitProBtn.disabled = true;
+        submitProBtn.textContent = "Wird gesendet...";
+
+        try {
+          const res = await fetch(proForm.action, {
+            method: "POST",
+            body: new FormData(proForm),
+            headers: { "Accept": "application/json" }
+          });
+
+          if (res.ok) {
+            proForm.reset();
+            formNotice.className = "form-notice success";
+            formNotice.textContent = "Danke! Ihre E-Mail wurde für den Early Access (19 € einmalig) vorgemerkt.";
+            submitProBtn.textContent = "Gespeichert";
+          } else {
+            let errMsg = "Senden fehlgeschlagen. Bitte versuchen Sie es später erneut.";
+            try {
+              const data = await res.json();
+              if (data && Array.isArray(data.errors) && data.errors.length) {
+                errMsg = data.errors.map(item => item.message).join(" ");
+              }
+            } catch (_) {}
+            formNotice.className = "form-notice error";
+            formNotice.textContent = errMsg;
+            submitProBtn.disabled = false;
+            submitProBtn.textContent = "Early Access sichern";
+          }
+        } catch (_) {
+          formNotice.className = "form-notice error";
+          formNotice.textContent = "Netzwerkfehler. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.";
           submitProBtn.disabled = false;
           submitProBtn.textContent = "Early Access sichern";
         }
-      } catch (_) {
-        formNotice.className = "form-notice error";
-        formNotice.textContent = "Netzwerkfehler. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.";
-        submitProBtn.disabled = false;
-        submitProBtn.textContent = "Early Access sichern";
-      }
+      });
     });
   </script>
 </body>
